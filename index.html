@@ -112,9 +112,9 @@
 <!-- ================= CONEXÃO ================= -->
 <div class="modal" id="modalCfg">
   <div class="card">
-    <h3 style="margin-top:0">Conexão com o n8n</h3>
-    <label>Endereço da API</label>
-    <input type="text" id="cfgUrl" placeholder="https://xxxx.trycloudflare.com/webhook/cobranca-api">
+    <h3 style="margin-top:0">Conexão</h3>
+    <label>Endereço do Apps Script (termina em /exec)</label>
+    <input type="text" id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec">
     <label>Token de acesso</label>
     <input type="password" id="cfgToken" placeholder="token do painel">
     <div class="linha" style="margin-top:16px;justify-content:flex-end">
@@ -141,10 +141,12 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 async function api(body) {
   const { url, token } = cfg();
   if (!url || !token) { abrirCfg(); throw new Error('Configure a conexão primeiro'); }
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cobranca-token': token }, body: JSON.stringify(body) });
-  if (r.status === 401 || r.status === 403) throw new Error('Token inválido');
+  // text/plain evita a pré-verificação de CORS, que o Apps Script não responde
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, token }) });
   const txt = await r.text();
-  try { return JSON.parse(txt); } catch { throw new Error('Resposta inesperada do n8n (' + r.status + ')'); }
+  let j; try { j = JSON.parse(txt); } catch { throw new Error('Resposta inesperada do Apps Script (' + r.status + ')'); }
+  if (j.erro === 'Token inválido') throw new Error('Token inválido — confira em ⚙ Conexão');
+  return j;
 }
 
 function abrirCfg() { $('#cfgUrl').value = cfg().url; $('#cfgToken').value = cfg().token; $('#modalCfg').style.display = 'flex'; }
@@ -161,7 +163,7 @@ document.querySelectorAll('header nav button').forEach(b => b.onclick = () => {
 // ---------------------------------------------------------------- acompanhamento
 const ROTULO = {
   enviado: 'Enviado', reenviado: 'Reenviado', teste: 'Teste', telefone_invalido: 'Telefone inválido',
-  erro_envio: 'Erro no envio', sem_boleto: 'Sem boleto', telefone_corrigido: 'Telefone corrigido',
+  erro_envio: 'Erro no envio', sem_boleto: 'Sem boleto', telefone_corrigido: 'Telefone corrigido', na_fila: 'Na fila de envio',
 };
 let dados = [];
 let filtroStatus = '';
@@ -213,6 +215,7 @@ function desenhar() {
 function linha(r) {
   const d = new Date(r.enviado_em || r.createdAt);
   const quando = isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (r.na_fila) return linhaFila(r, quando);
   const precisaFone = r.status === 'telefone_invalido' || r.status === 'erro_envio';
   const acao = precisaFone
     ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(r.fone)}">
@@ -229,6 +232,12 @@ function linha(r) {
     <td id="a-${r.id}">${acao}</td></tr>`;
 }
 
+function linhaFila(r, quando) {
+  return `<tr><td class="muted">${quando}</td><td>${esc(r.cliente)}<div class="muted" style="font-size:12px">cód. ${esc(r.cd_empresa)}</div></td>
+    <td>${esc(r.titulo)}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td><td>${esc(r.tipo)}</td><td>${esc(r.fone)}</td>
+    <td><span class="tag t-telefone_corrigido">Na fila de envio</span><div class="msg">o n8n processa em até 1 minuto</div></td><td></td></tr>`;
+}
+
 async function salvarFone(id) {
   const r = dados.find(x => String(x.id) === String(id));
   const fone = $('#f-' + id).value;
@@ -236,22 +245,30 @@ async function salvarFone(id) {
   $('#a-' + id).innerHTML = '<span class="muted">Salvando…</span>';
   try {
     const res = await api({ acao: 'telefone', id: r.id, cd_empresa: r.cd_empresa, fone });
-    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-reenviado">${esc(ROTULO[res.status] || res.status)}</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
-    setTimeout(carregar, 1500);
+    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-telefone_corrigido">Na fila de envio</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
+    if (res.ok) agendaAtualizacao();
   } catch (e) { $('#a-' + id).innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
 }
 
 async function reenviar(id) {
   $('#a-' + id).innerHTML = '<span class="muted">Enviando…</span>';
   try {
-    const res = await api({ acao: 'reenviar', id: Number(id) || id });
-    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-reenviado">${esc(ROTULO[res.status] || res.status)}</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
-    setTimeout(carregar, 1500);
+    const res = await api({ acao: 'reenviar', id });
+    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-telefone_corrigido">Na fila de envio</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
+    if (res.ok) agendaAtualizacao();
   } catch (e) { $('#a-' + id).innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
 }
 
 ['#busca', '#fTipo', '#fData'].forEach(s => $(s).addEventListener('input', desenhar));
 $('#atualizar').onclick = carregar;
+
+let timerAtual = null;
+function agendaAtualizacao() {
+  clearTimeout(timerAtual);
+  let n = 0;
+  const tenta = async () => { await carregar(); if (dados.some(d => d.na_fila) && ++n < 12) timerAtual = setTimeout(tenta, 15000); };
+  timerAtual = setTimeout(tenta, 15000);
+}
 
 // ---------------------------------------------------------------- separar boletos
 function textoDaPagina(content) { return content.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join(''); }
