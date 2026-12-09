@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cobrança WhatsApp · Di Solle</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --txt: #1d2330; --sub: #687083; --line: #e3e6ec;
+    --pri: #1f6feb; --ok: #1a7f37; --warn: #b26b00; --err: #c62828; --info: #6e40c9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--txt); }
+  header { background: #12233d; color: #fff; padding: 14px 24px; display: flex; align-items: center; gap: 24px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header nav { display: flex; gap: 4px; }
+  header nav button { background: transparent; color: #c9d4e5; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  header nav button.ativo { background: #2b4166; color: #fff; }
+  header .cfg { margin-left: auto; color: #c9d4e5; cursor: pointer; font-size: 13px; }
+  main { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; }
+  .kpi.sel { outline: 2px solid var(--pri); }
+  .kpi .n { font-size: 26px; font-weight: 650; }
+  .kpi .l { color: var(--sub); font-size: 12.5px; }
+  .filtros { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  input[type=text], input[type=password], input[type=search], select { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; }
+  button.b { background: var(--pri); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; font: inherit; }
+  button.b.sec { background: #eef1f6; color: var(--txt); }
+  button.b:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--sub); font-weight: 500; font-size: 12.5px; }
+  td.num { text-align: right; white-space: nowrap; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 550; white-space: nowrap; }
+  .t-enviado, .t-reenviado, .t-salvo { background: #e6f4ea; color: var(--ok); }
+  .t-teste { background: #eef1f6; color: var(--sub); }
+  .t-telefone_invalido { background: #fdecea; color: var(--err); }
+  .t-erro_envio, .t-erro { background: #fdecea; color: var(--err); }
+  .t-sem_boleto, .t-ja_existe, .t-revisar { background: #fff4e0; color: var(--warn); }
+  .t-telefone_corrigido, .t-prorrogado { background: #f1ebfd; color: var(--info); }
+  .acao { display: flex; gap: 6px; align-items: center; }
+  .acao input { width: 150px; }
+  .muted { color: var(--sub); }
+  .drop { border: 2px dashed #b8c2d3; border-radius: 10px; padding: 34px; text-align: center; color: var(--sub); cursor: pointer; background: #fafbfc; }
+  .drop.over { border-color: var(--pri); background: #eef4ff; }
+  .linha { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .aviso { background: #fff4e0; border: 1px solid #f3d39a; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
+  .modal { position: fixed; inset: 0; background: rgba(10, 20, 40, .45); display: none; align-items: center; justify-content: center; z-index: 10; }
+  .modal .card { width: 460px; }
+  .modal label { display: block; margin: 10px 0 4px; color: var(--sub); font-size: 12.5px; }
+  .modal input { width: 100%; }
+  .msg { max-width: 360px; white-space: pre-wrap; font-size: 12.5px; color: var(--sub); }
+  details summary { cursor: pointer; color: var(--pri); font-size: 12.5px; }
+  @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cobrança WhatsApp · Di Solle</h1>
+  <nav>
+    <button data-aba="painel" class="ativo">Acompanhamento</button>
+    <button data-aba="boletos">Enviar boletos</button>
+  </nav>
+  <span class="cfg" id="abrirCfg">⚙ Conexão</span>
+</header>
+
+<main>
+  <!-- ================= ACOMPANHAMENTO ================= -->
+  <section id="aba-painel">
+    <div class="kpis" id="kpis"></div>
+    <div class="card">
+      <div class="filtros">
+        <input type="search" id="busca" placeholder="Buscar cliente ou título…" style="flex:1;min-width:220px">
+        <select id="fTipo"><option value="">Todos os tipos</option><option>5 dias antes</option><option>vencimento</option></select>
+        <select id="fData"><option value="7">Últimos 7 dias</option><option value="1">Hoje</option><option value="30">Últimos 30 dias</option><option value="0">Tudo</option></select>
+        <button class="b sec" id="atualizar">↻ Atualizar</button>
+      </div>
+      <div id="tabela"><p class="muted">Carregando…</p></div>
+    </div>
+  </section>
+
+  <!-- ================= ENVIAR BOLETOS ================= -->
+  <section id="aba-boletos" hidden>
+    <div class="card">
+      <div class="drop" id="drop">
+        <b>Arraste os PDFs aqui</b> ou clique para escolher<br>
+        <span style="font-size:12.5px">Pode ser um boleto avulso ou um lote com vários boletos — o painel separa página por página e nomeia pelo nº do documento.</span>
+        <input type="file" id="arquivos" accept="application/pdf" multiple hidden>
+      </div>
+    </div>
+    <div class="card" id="cardLote" hidden>
+      <div class="linha" style="margin-bottom:12px">
+        <b id="resumoLote"></b>
+        <label class="linha" style="gap:6px"><input type="checkbox" id="todosProrrogados"> Marcar todos como <b>prorrogados</b></label>
+        <span style="margin-left:auto"></span>
+        <button class="b sec" id="limpar">Limpar</button>
+        <button class="b" id="enviarLote">Enviar para o Drive</button>
+      </div>
+      <p class="muted" style="margin:0 0 10px;font-size:12.5px">
+        <b>Prorrogado</b>: substitui o boleto que já está no Drive com o mesmo nome. O antigo é renomeado para “… - PRORROGADO em dd-mm-aaaa” e o novo passa a valer.
+      </p>
+      <table>
+        <thead><tr><th>Nº do documento (nome do arquivo)</th><th>Origem</th><th>Páginas</th><th>Prorrogado</th><th>Situação</th></tr></thead>
+        <tbody id="corpoLote"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- ================= CONEXÃO ================= -->
+<div class="modal" id="modalCfg">
+  <div class="card">
+    <h3 style="margin-top:0">Conexão com o n8n</h3>
+    <label>Endereço da API</label>
+    <input type="text" id="cfgUrl" placeholder="https://xxxx.trycloudflare.com/webhook/cobranca-api">
+    <label>Token de acesso</label>
+    <input type="password" id="cfgToken" placeholder="token do painel">
+    <div class="linha" style="margin-top:16px;justify-content:flex-end">
+      <button class="b sec" id="cfgCancelar">Cancelar</button>
+      <button class="b" id="cfgSalvar">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script type="module">
+import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+
+// ---------------------------------------------------------------- config
+const ls = {
+  get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const cfg = () => ({ url: ls.get('cob_url'), token: ls.get('cob_token') });
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function api(body) {
+  const { url, token } = cfg();
+  if (!url || !token) { abrirCfg(); throw new Error('Configure a conexão primeiro'); }
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cobranca-token': token }, body: JSON.stringify(body) });
+  if (r.status === 401 || r.status === 403) throw new Error('Token inválido');
+  const txt = await r.text();
+  try { return JSON.parse(txt); } catch { throw new Error('Resposta inesperada do n8n (' + r.status + ')'); }
+}
+
+function abrirCfg() { $('#cfgUrl').value = cfg().url; $('#cfgToken').value = cfg().token; $('#modalCfg').style.display = 'flex'; }
+$('#abrirCfg').onclick = abrirCfg;
+$('#cfgCancelar').onclick = () => $('#modalCfg').style.display = 'none';
+$('#cfgSalvar').onclick = () => { ls.set('cob_url', $('#cfgUrl').value.trim()); ls.set('cob_token', $('#cfgToken').value.trim()); $('#modalCfg').style.display = 'none'; carregar(); };
+
+document.querySelectorAll('header nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('header nav button').forEach(x => x.classList.toggle('ativo', x === b));
+  $('#aba-painel').hidden = b.dataset.aba !== 'painel';
+  $('#aba-boletos').hidden = b.dataset.aba !== 'boletos';
+});
+
+// ---------------------------------------------------------------- acompanhamento
+const ROTULO = {
+  enviado: 'Enviado', reenviado: 'Reenviado', teste: 'Teste', telefone_invalido: 'Telefone inválido',
+  erro_envio: 'Erro no envio', sem_boleto: 'Sem boleto', telefone_corrigido: 'Telefone corrigido',
+};
+let dados = [];
+let filtroStatus = '';
+
+async function carregar() {
+  $('#tabela').innerHTML = '<p class="muted">Carregando…</p>';
+  try {
+    const r = await api({ acao: 'listar' });
+    dados = r.itens || [];
+    desenhar();
+  } catch (e) {
+    $('#tabela').innerHTML = `<div class="aviso">${esc(e.message)}</div>`;
+  }
+}
+
+function noPeriodo(r) {
+  const dias = Number($('#fData').value);
+  if (!dias) return true;
+  const d = new Date(r.enviado_em || r.createdAt);
+  const ini = new Date(); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - (dias - 1));
+  return d >= ini;
+}
+
+function desenhar() {
+  const busca = $('#busca').value.trim().toLowerCase();
+  const tipo = $('#fTipo').value;
+  const base = dados.filter(r => noPeriodo(r) && (!tipo || r.tipo === tipo) &&
+    (!busca || `${r.cliente} ${r.titulo} ${r.fone}`.toLowerCase().includes(busca)));
+  const ok = base.filter(r => ['enviado', 'reenviado', 'teste'].includes(r.status)).length;
+  const fone = base.filter(r => r.status === 'telefone_invalido').length;
+  const erro = base.filter(r => r.status === 'erro_envio').length;
+  const semBol = base.filter(r => r.status === 'sem_boleto').length;
+  const kp = [
+    ['', base.length, 'Contatos chamados'], ['ok', ok, 'Enviados com sucesso'], ['telefone_invalido', fone, 'Telefone errado'],
+    ['sem_boleto', semBol, 'Sem boleto no Drive'], ['erro_envio', erro, 'Erro no envio'],
+  ];
+  $('#kpis').innerHTML = kp.map(([k, n, l]) => `<div class="kpi ${filtroStatus === k ? 'sel' : ''}" data-k="${k}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+  document.querySelectorAll('.kpi').forEach(el => el.onclick = () => { filtroStatus = el.dataset.k; desenhar(); });
+
+  const lista = base.filter(r => !filtroStatus || (filtroStatus === 'ok' ? ['enviado', 'reenviado', 'teste'].includes(r.status) : r.status === filtroStatus));
+  if (!lista.length) { $('#tabela').innerHTML = '<p class="muted">Nenhum registro nesse filtro.</p>'; return; }
+  $('#tabela').innerHTML = `<table><thead><tr>
+      <th>Data</th><th>Cliente</th><th>Título</th><th>Vencimento</th><th class="num">Valor</th><th>Tipo</th><th>Telefone</th><th>Situação</th><th>Ação</th>
+    </tr></thead><tbody>${lista.map(linha).join('')}</tbody></table>`;
+  document.querySelectorAll('[data-salvar]').forEach(b => b.onclick = () => salvarFone(b.dataset.salvar));
+  document.querySelectorAll('[data-reenviar]').forEach(b => b.onclick = () => reenviar(b.dataset.reenviar));
+}
+
+function linha(r) {
+  const d = new Date(r.enviado_em || r.createdAt);
+  const quando = isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const precisaFone = r.status === 'telefone_invalido' || r.status === 'erro_envio';
+  const acao = precisaFone
+    ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(r.fone)}">
+         <button class="b" data-salvar="${r.id}" title="Grava no CIGAM e reenvia">Salvar e reenviar</button></div>`
+    : `<button class="b sec" data-reenviar="${r.id}">Reenviar</button>`;
+  return `<tr>
+    <td class="muted">${quando}</td>
+    <td>${esc(r.cliente)}<div class="muted" style="font-size:12px">cód. ${esc(r.cd_empresa)}</div></td>
+    <td>${esc(r.titulo)}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td>
+    <td>${esc(r.tipo)}</td><td>${esc(r.fone)}</td>
+    <td><span class="tag t-${esc(r.status)}">${esc(ROTULO[r.status] || r.status)}</span>
+        ${r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : ''}
+        <details><summary>mensagem</summary><div class="msg">${esc(r.mensagem)}</div></details></td>
+    <td id="a-${r.id}">${acao}</td></tr>`;
+}
+
+async function salvarFone(id) {
+  const r = dados.find(x => String(x.id) === String(id));
+  const fone = $('#f-' + id).value;
+  if (!confirm(`Gravar o telefone ${fone} no cadastro do CIGAM do cliente ${r.cliente} (cód. ${r.cd_empresa}) e reenviar a mensagem?`)) return;
+  $('#a-' + id).innerHTML = '<span class="muted">Salvando…</span>';
+  try {
+    const res = await api({ acao: 'telefone', id: r.id, cd_empresa: r.cd_empresa, fone });
+    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-reenviado">${esc(ROTULO[res.status] || res.status)}</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
+    setTimeout(carregar, 1500);
+  } catch (e) { $('#a-' + id).innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
+}
+
+async function reenviar(id) {
+  $('#a-' + id).innerHTML = '<span class="muted">Enviando…</span>';
+  try {
+    const res = await api({ acao: 'reenviar', id: Number(id) || id });
+    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-reenviado">${esc(ROTULO[res.status] || res.status)}</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
+    setTimeout(carregar, 1500);
+  } catch (e) { $('#a-' + id).innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
+}
+
+['#busca', '#fTipo', '#fData'].forEach(s => $(s).addEventListener('input', desenhar));
+$('#atualizar').onclick = carregar;
+
+// ---------------------------------------------------------------- separar boletos
+function textoDaPagina(content) { return content.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join(''); }
+function limpa(s) { return s.replace(/\s+/g, '').replace('/', '-').toUpperCase(); }
+function achaDocumento(texto) {
+  const t = texto.replace(/ /g, ' ');
+  const rotulo = t.match(/N[ºo°]\.?\s*do\s*Documento[\s:]*?(\d{5,7}\s*[\/-]\s*[A-Z0-9]{1,3})(?![A-Za-z0-9])/i);
+  if (rotulo) return limpa(rotulo[1]);
+  const re = /(?<![\d.\/-])(\d{6})\s*([\/-])\s*([A-Z]{1,2}|\d{1,3})(?![\w\/])/g;
+  const cont = {}; let m;
+  while ((m = re.exec(t))) { const k = limpa(`${m[1]}${m[2]}${m[3]}`); cont[k] = (cont[k] || 0) + 1; }
+  return Object.keys(cont).sort((a, b) => cont[b] - cont[a])[0] || null;
+}
+
+let lote = []; // { nome, origem, bytes, paginas:[idx], prorrogado, status, erro }
+
+async function lerArquivos(files) {
+  $('#cardLote').hidden = false;
+  for (const f of files) {
+    if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) continue;
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+    let atual = null;
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const num = achaDocumento(textoDaPagina(await page.getTextContent()));
+      if (num && atual && atual.nome === num) { atual.paginas.push(p - 1); continue; }
+      if (!num && atual) { atual.paginas.push(p - 1); atual.revisar = true; continue; }
+      atual = { nome: num || '', origem: f.name, bytes, paginas: [p - 1], prorrogado: $('#todosProrrogados').checked,
+                status: num ? 'pronto' : 'revisar', erro: num ? '' : 'nº do documento não encontrado — digite o nome' };
+      lote.push(atual);
+    }
+    desenharLote();
+  }
+}
+
+function desenharLote() {
+  const dup = {};
+  lote.forEach(i => { if (i.nome) dup[i.nome] = (dup[i.nome] || 0) + 1; });
+  $('#resumoLote').textContent = `${lote.length} boleto(s) encontrados`;
+  $('#corpoLote').innerHTML = lote.map((i, k) => {
+    const st = i.status === 'pronto' && dup[i.nome] > 1 ? 'revisar' : i.status;
+    const txt = { pronto: 'Pronto', revisar: dup[i.nome] > 1 ? 'Nome repetido no lote' : 'Revisar', enviando: 'Enviando…', salvo: 'Salvo no Drive',
+                  prorrogado: 'Prorrogado (antigo renomeado)', ja_existe: 'Já existe no Drive', erro: 'Erro' }[st] || st;
+    return `<tr>
+      <td><input type="text" data-nome="${k}" value="${esc(i.nome)}" style="width:170px"> <span class="muted">.pdf</span></td>
+      <td class="muted">${esc(i.origem)}</td>
+      <td>${i.paginas.map(p => p + 1).join(', ')}</td>
+      <td><input type="checkbox" data-prorr="${k}" ${i.prorrogado ? 'checked' : ''}></td>
+      <td><span class="tag t-${st === 'pronto' ? 'teste' : st}">${esc(txt)}</span>${i.erro ? `<div class="msg">${esc(i.erro)}</div>` : ''}</td></tr>`;
+  }).join('');
+  document.querySelectorAll('[data-nome]').forEach(el => el.onchange = () => {
+    const i = lote[el.dataset.nome]; i.nome = limpa(el.value);
+    if (i.nome && /\d{5,7}/.test(i.nome)) { i.status = 'pronto'; i.erro = ''; }
+    desenharLote();
+  });
+  document.querySelectorAll('[data-prorr]').forEach(el => el.onchange = () => { lote[el.dataset.prorr].prorrogado = el.checked; });
+}
+
+async function pdfDoBoleto(i) {
+  const { PDFDocument } = PDFLib;
+  const orig = await PDFDocument.load(i.bytes);
+  const novo = await PDFDocument.create();
+  (await novo.copyPages(orig, i.paginas)).forEach(p => novo.addPage(p));
+  return await novo.saveAsBase64();
+}
+
+$('#enviarLote').onclick = async () => {
+  const pend = lote.filter(i => ['pronto', 'erro', 'ja_existe'].includes(i.status));
+  if (!pend.length) return alert('Nada pronto para enviar. Revise os nomes marcados.');
+  const nomes = lote.map(i => i.nome);
+  if (nomes.some((n, k) => n && nomes.indexOf(n) !== k)) return alert('Há nomes repetidos no lote. Corrija antes de enviar.');
+  $('#enviarLote').disabled = true;
+  for (const i of pend) {
+    i.status = 'enviando'; i.erro = ''; desenharLote();
+    try {
+      const base64 = await pdfDoBoleto(i);
+      const r = await api({ acao: 'boleto', nome: i.nome, base64, prorrogado: i.prorrogado });
+      i.status = r.ok ? r.status : (r.status === 'ja_existe' ? 'ja_existe' : 'erro');
+      i.erro = r.ok ? '' : (r.erro || '');
+    } catch (e) { i.status = 'erro'; i.erro = e.message; }
+    desenharLote();
+  }
+  $('#enviarLote').disabled = false;
+};
+$('#todosProrrogados').onchange = e => { lote.forEach(i => i.prorrogado = e.target.checked); desenharLote(); };
+$('#limpar').onclick = () => { lote = []; $('#cardLote').hidden = true; };
+
+const drop = $('#drop');
+drop.onclick = () => $('#arquivos').click();
+$('#arquivos').onchange = e => { lerArquivos([...e.target.files]); e.target.value = ''; };
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); lerArquivos([...e.dataTransfer.files]); };
+
+// ---------------------------------------------------------------- início
+if (!cfg().url || !cfg().token) abrirCfg(); else carregar();
+</script>
+</body>
+</html>
