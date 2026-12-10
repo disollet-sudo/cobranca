@@ -134,7 +134,12 @@ const ls = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
-const cfg = () => ({ url: ls.get('cob_url'), token: ls.get('cob_token') });
+// Endereço e token padrão (uso interno). Podem ser trocados em ⚙ Conexão.
+const PADRAO = {
+  url: 'https://script.google.com/macros/s/AKfycbzeX01KRCnkiW5YNUrKZPpD5Y4vPB4syUMIO30FvMN448CaQ1WHeicSPN4ZAS7uQHse/exec',
+  token: '9HsrEPc6YYecCAfswi3D57r7kLPL4gr7',
+};
+const cfg = () => ({ url: ls.get('cob_url') || PADRAO.url, token: ls.get('cob_token') || PADRAO.token });
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
