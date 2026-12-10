@@ -278,14 +278,49 @@ function agendaAtualizacao() {
 // ---------------------------------------------------------------- separar boletos
 function textoDaPagina(content) { return content.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join(''); }
 function limpa(s) { return s.replace(/\s+/g, '').replace('/', '-').toUpperCase(); }
-function achaDocumento(texto) {
+// dica = fatura tirada do nome do arquivo (ex.: "141207-C.pdf" -> "141207")
+function achaDocumento(texto, dica) {
   const t = texto.replace(/ /g, ' ');
-  const rotulo = t.match(/N[ºo°]\.?\s*do\s*Documento[\s:]*?(\d{5,7}\s*[\/-]\s*[A-Z0-9]{1,3})(?![A-Za-z0-9])/i);
-  if (rotulo) return limpa(rotulo[1]);
+  const cont = {};
+  const soma = (k, peso) => { cont[k] = (cont[k] || 0) + peso; };
+  const rot = t.match(/N.{0,3}\s*do\s*Documento[\s:]*?(\d{5,7}\s*[\/-]\s*[A-Z0-9]{1,3})(?![A-Za-z0-9])/i);
+  if (rot) soma(limpa(rot[1]), 10);
+  let m;
   const re = /(?<![\d.\/-])(\d{6})\s*([\/-])\s*([A-Z]{1,2}|\d{1,3})(?![\w\/])/g;
-  const cont = {}; let m;
-  while ((m = re.exec(t))) { const k = limpa(`${m[1]}${m[2]}${m[3]}`); cont[k] = (cont[k] || 0) + 1; }
-  return Object.keys(cont).sort((a, b) => cont[b] - cont[a])[0] || null;
+  while ((m = re.exec(t))) soma(limpa(`${m[1]}-${m[3]}`), 1);
+  // 141207003 = fatura + parcela grudados (boleto Bradesco/FIDC)
+  const re9 = /(?<![\d.,\/-])(\d{6})(\d{3})(?![\d.,\/-])/g;
+  while ((m = re9.exec(t))) if (!dica || m[1] === dica) soma(`${m[1]}-${m[2]}`, 0.5);
+  let ks = Object.keys(cont);
+  if (dica && ks.some(k => k.startsWith(dica + '-'))) ks = ks.filter(k => k.startsWith(dica + '-'));
+  ks.sort((a, b) => cont[b] - cont[a]);
+  return ks[0] || null;
+}
+// Último recurso: "140589-ABCD.pdf" com 4 páginas -> A, B, C, D (fica para conferir)
+function nomesPeloArquivo(nomeArquivo, paginas) {
+  const m = String(nomeArquivo).toUpperCase().match(/(\d{6})\s*[-_ ]\s*([A-Z]+|\d{3})(?=\.PDF$|[^A-Z0-9])/);
+  if (!m) return null;
+  const partes = /^\d{3}$/.test(m[2]) ? [m[2]] : m[2].split('');
+  return partes.length === paginas ? partes.map(p => `${m[1]}-${p}`) : null;
+}
+// PDF escaneado (só imagem): lê o texto da página com OCR, carregado só quando precisa
+let ocrWorker = null;
+async function ocrDaPagina(page) {
+  if (!ocrWorker) {
+    if (!window.Tesseract) await new Promise((ok, erro) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = ok; s.onerror = () => erro(new Error('não carregou o leitor de imagem (OCR)'));
+      document.head.appendChild(s);
+    });
+    ocrWorker = await Tesseract.createWorker('por');
+  }
+  const vp = page.getViewport({ scale: 2.1 });
+  const canvas = document.createElement('canvas');
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+  const { data } = await ocrWorker.recognize(canvas);
+  return data.text || '';
 }
 
 let lote = []; // { nome, origem, bytes, paginas:[idx], prorrogado, status, erro }
@@ -296,16 +331,32 @@ async function lerArquivos(files) {
     if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) continue;
     const bytes = new Uint8Array(await f.arrayBuffer());
     const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-    let atual = null;
+    const dica = (f.name.match(/(?<!\d)(\d{6})(?!\d)/) || [])[1];
+    $('#resumoLote').textContent = `Lendo ${f.name}…`;
+    const nums = [];
+    let usouOcr = false;
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p);
-      const num = achaDocumento(textoDaPagina(await page.getTextContent()));
-      if (num && atual && atual.nome === num) { atual.paginas.push(p - 1); continue; }
-      if (!num && atual) { atual.paginas.push(p - 1); atual.revisar = true; continue; }
-      atual = { nome: num || '', origem: f.name, bytes, paginas: [p - 1], prorrogado: $('#todosProrrogados').checked,
-                status: num ? 'pronto' : 'revisar', erro: num ? '' : 'nº do documento não encontrado — digite o nome' };
-      lote.push(atual);
+      const texto = textoDaPagina(await page.getTextContent());
+      let num = achaDocumento(texto, dica);
+      if (!num && texto.replace(/\s/g, '').length < 40) {
+        $('#resumoLote').textContent = `Lendo imagem da página ${p} de ${doc.numPages} (${f.name})…`;
+        try { num = achaDocumento(await ocrDaPagina(page), dica); usouOcr = true; } catch (e) { console.warn(e); }
+      }
+      nums.push(num);
     }
+    const peloNome = nums.every(n => !n) ? nomesPeloArquivo(f.name, doc.numPages) : null;
+    let atual = null;
+    nums.forEach((num, i) => {
+      const sugestao = !num && peloNome ? peloNome[i] : null;
+      if (num && atual && atual.nome === num) { atual.paginas.push(i); return; }
+      if (!num && !sugestao && atual) { atual.paginas.push(i); atual.status = 'revisar'; atual.erro = 'página sem nº do documento juntada a este boleto — confira'; return; }
+      atual = { nome: num || sugestao || '', origem: f.name, bytes, paginas: [i], prorrogado: $('#todosProrrogados').checked,
+        status: num ? 'pronto' : 'revisar',
+        erro: num ? (usouOcr ? 'lido da imagem — confira o número' : '') : (sugestao ? 'nome sugerido pelo nome do arquivo — confira' : 'nº do documento não encontrado — digite o nome') };
+      if (num && usouOcr) atual.status = 'pronto';
+      lote.push(atual);
+    });
     desenharLote();
   }
 }
@@ -342,7 +393,7 @@ async function pdfDoBoleto(i) {
 }
 
 $('#enviarLote').onclick = async () => {
-  const pend = lote.filter(i => ['pronto', 'erro', 'ja_existe'].includes(i.status));
+  const pend = lote.filter(i => ['pronto', 'erro', 'ja_existe'].includes(i.status) || (i.status === 'revisar' && /\d{5,7}-[A-Z0-9]+/.test(i.nome)));
   if (!pend.length) return alert('Nada pronto para enviar. Revise os nomes marcados.');
   const nomes = lote.map(i => i.nome);
   if (nomes.some((n, k) => n && nomes.indexOf(n) !== k)) return alert('Há nomes repetidos no lote. Corrija antes de enviar.');
