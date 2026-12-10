@@ -210,11 +210,27 @@ function desenhar() {
 
   const lista = base.filter(r => !filtroStatus || (filtroStatus === 'ok' ? ['enviado', 'reenviado', 'teste'].includes(r.status) : r.status === filtroStatus));
   if (!lista.length) { $('#tabela').innerHTML = '<p class="muted">Nenhum registro nesse filtro.</p>'; return; }
-  $('#tabela').innerHTML = `<table><thead><tr>
+  $('#tabela').innerHTML = caixaFaltantes(lista) + `<table><thead><tr>
       <th>Data</th><th>Cliente</th><th>Título</th><th>Vencimento</th><th class="num">Valor</th><th>Tipo</th><th>Telefone</th><th>Situação</th><th>Ação</th>
     </tr></thead><tbody>${lista.map(linha).join('')}</tbody></table>`;
+  const cp = $('#copiarFaltantes');
+  if (cp) cp.onclick = async () => {
+    const txt = [...new Set(lista.filter(r => r.status === 'sem_boleto').map(r => String(r.titulo)))].sort().join('\n');
+    try { await navigator.clipboard.writeText(txt); cp.textContent = 'Copiado ✓'; } catch { prompt('Copie a lista:', txt); }
+  };
   document.querySelectorAll('[data-salvar]').forEach(b => b.onclick = () => salvarFone(b.dataset.salvar));
   document.querySelectorAll('[data-reenviar]').forEach(b => b.onclick = () => reenviar(b.dataset.reenviar));
+}
+
+function nomeArquivo(titulo) { return String(titulo || '').replace('/', '-') + '.pdf'; }
+
+function caixaFaltantes(lista) {
+  const falt = [...new Set(lista.filter(r => r.status === 'sem_boleto').map(r => String(r.titulo)))].sort();
+  if (!falt.length) return '';
+  return `<div class="aviso" style="display:flex;gap:12px;align-items:flex-start">
+    <div style="flex:1"><b>${falt.length} boleto(s) faltando no Drive:</b><br>
+    <span style="font-family:monospace;font-size:13px">${falt.map(esc).join(' · ')}</span></div>
+    <button class="b sec" id="copiarFaltantes">Copiar lista</button></div>`;
 }
 
 function linha(r) {
@@ -232,7 +248,7 @@ function linha(r) {
     <td>${esc(r.titulo)}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td>
     <td>${esc(r.tipo)}</td><td>${esc(r.fone)}</td>
     <td><span class="tag t-${esc(r.status)}">${esc(ROTULO[r.status] || r.status)}</span>
-        ${r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : ''}
+        ${r.status === 'sem_boleto' ? `<div class="msg"><b>Falta o boleto ${esc(r.titulo)}</b> no Drive (arquivo ${esc(nomeArquivo(r.titulo))})</div>` : (r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : '')}
         <details><summary>mensagem</summary><div class="msg">${esc(r.mensagem)}</div></details></td>
     <td id="a-${r.id}">${acao}</td></tr>`;
 }
