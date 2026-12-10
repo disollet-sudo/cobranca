@@ -195,7 +195,15 @@ function noPeriodo(r) {
 function desenhar() {
   const busca = $('#busca').value.trim().toLowerCase();
   const tipo = $('#fTipo').value;
-  const base = dados.filter(r => noPeriodo(r) && (!tipo || r.tipo === tipo) &&
+  // mostra só a tentativa mais recente de cada título/etapa no mesmo dia
+  const dia = d => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const vistos = new Set();
+  const unicos = dados.filter(r => {
+    const k = `${r.titulo}|${r.tipo}|${dia(r.enviado_em || r.createdAt)}`;
+    if (vistos.has(k)) return false;
+    vistos.add(k); return true;
+  });
+  const base = unicos.filter(r => noPeriodo(r) && (!tipo || r.tipo === tipo) &&
     (!busca || `${r.cliente} ${r.titulo} ${r.fone}`.toLowerCase().includes(busca)));
   const ok = base.filter(r => ['enviado', 'reenviado', 'teste'].includes(r.status)).length;
   const fone = base.filter(r => r.status === 'telefone_invalido').length;
@@ -239,7 +247,7 @@ function linha(r) {
   if (r.na_fila) return linhaFila(r, quando);
   const precisaFone = r.status === 'telefone_invalido' || r.status === 'erro_envio';
   const acao = precisaFone
-    ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(r.fone)}">
+    ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(String(r.fone || '').split(' / ')[0])}" title="Números do cadastro: ${esc(r.fone)}">
          <button class="b" data-salvar="${r.id}" title="Grava no CIGAM e reenvia">Salvar e reenviar</button></div>`
     : `<button class="b sec" data-reenviar="${r.id}">Reenviar</button>`;
   return `<tr>
