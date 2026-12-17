@@ -432,7 +432,7 @@ function quandoReenvia(r) {
 function linhaFila(r, quando) {
   return `<tr><td class="muted">${quando}</td><td>${esc(r.cliente)}<div class="muted" style="font-size:12px">cód. ${esc(r.cd_empresa)}</div></td>
     <td>${esc(r.titulo)}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td><td>${esc(r.tipo)}</td><td>${esc(r.fone)}</td>
-    <td><span class="tag t-telefone_corrigido">Na fila de envio</span><div class="msg">o n8n processa em até 1 minuto</div></td><td></td></tr>`;
+    <td><span class="tag t-telefone_corrigido">Processando</span><div class="msg">o n8n processa em até 1 minuto (envios saem um a cada 4–5 min)</div></td><td></td></tr>`;
 }
 
 async function marcarResolvido(id) {
@@ -453,11 +453,14 @@ async function marcarResolvido(id) {
 async function salvarFone(id) {
   const r = dados.find(x => String(x.id) === String(id));
   const fone = $('#f-' + id).value;
-  if (!confirm(`Gravar o telefone ${fone} no cadastro do CIGAM do cliente ${r.cliente} (cód. ${r.cd_empresa}) e reenviar a mensagem?`)) return;
+  // o Apps Script precisa estar atualizado (versão 2) para gravar sem enviar
+  const v = await api({ acao: 'versao' }).catch(() => ({}));
+  if (!v.ok || Number(v.versao) < 2) { alert('Para salvar só o número, o Apps Script precisa ser atualizado (versão 2). Nada foi salvo.'); return; }
+  if (!confirm(`Gravar o telefone ${fone} no cadastro do CIGAM do cliente ${r.cliente} (cód. ${r.cd_empresa})?\n\nA mensagem NÃO é enviada agora — para mandar, clique em Reenviar depois.`)) return;
   $('#a-' + id).innerHTML = '<span class="muted">Salvando…</span>';
   try {
-    const res = await api({ acao: 'telefone', id: r.id, cd_empresa: r.cd_empresa, fone });
-    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-telefone_corrigido">Na fila de envio</span>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
+    const res = await api({ acao: 'telefone', id: r.id, cd_empresa: r.cd_empresa, fone, so_salvar: true });
+    $('#a-' + id).innerHTML = res.ok ? `<span class="tag t-telefone_corrigido">Salvando no CIGAM…</span><div class="muted" style="font-size:12px">em até 1 minuto aparece o botão Reenviar</div>` : `<span class="tag t-erro">${esc(res.erro || 'erro')}</span>`;
     if (res.ok) agendaAtualizacao();
   } catch (e) { $('#a-' + id).innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
 }

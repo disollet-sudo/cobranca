@@ -42,7 +42,7 @@ function doPost(e) {
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json({ ok: false, erro: 'JSON inválido' }); }
   if (body.token !== TOKEN) return json({ ok: false, erro: 'Token inválido' });
   const acoes = {
-    listar, telefone, reenviar, boleto,
+    listar, telefone, reenviar, boleto, versao,
     n8n_registrar, n8n_boletos, n8n_baixar, n8n_comando, n8n_concluir,
   };
   const fn = acoes[body.acao];
@@ -64,9 +64,12 @@ function telefone(b) {
   if (!(d.length === 10 || d.length === 11)) return { ok: false, erro: 'Telefone deve ter DDD + número (10 ou 11 dígitos)' };
   if (!/^[0-9A-Za-z]{1,20}$/.test(String(b.cd_empresa || ''))) return { ok: false, erro: 'Código do cliente inválido' };
   if (!acha(ABA_HIST, b.id)) return { ok: false, erro: 'Registro não encontrado' };
-  enfileira('telefone', b.id, String(b.cd_empresa), d);
-  return { ok: true, status: 'na_fila' };
+  // so_salvar: só grava o número no CIGAM (o reenvio fica para o botão Reenviar)
+  enfileira(b.so_salvar ? 'so_telefone' : 'telefone', b.id, String(b.cd_empresa), d);
+  return { ok: true, status: 'na_fila', so_salvar: !!b.so_salvar };
 }
+
+function versao() { return { ok: true, versao: 2 }; }
 
 function reenviar(b) {
   if (!acha(ABA_HIST, b.id)) return { ok: false, erro: 'Registro não encontrado' };
