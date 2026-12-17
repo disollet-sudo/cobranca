@@ -357,11 +357,18 @@ function linha(r) {
   const quando = isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   if (r.na_fila) return linhaFila(r, quando);
   const precisaFone = r.status === 'telefone_invalido';
-  const acao = r.status === 'erro_envio' ? quandoReenvia(r)
-    : ['agendado', 'aguardando_boleto'].includes(r.status) ? '<span class="muted" style="font-size:12px">automático</span>' : precisaFone
-    ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(String(r.fone || '').split(' / ')[0])}" title="Números do cadastro: ${esc(r.fone)}">
-         <button class="b" data-salvar="${r.id}" title="Grava no CIGAM e reenvia">Salvar e reenviar</button></div>`
+  const fones = String(r.fone || '').split(' / ')[0];
+  const acao = ['telefone_invalido', 'erro_envio'].includes(r.status)
+    ? `<div class="acao" style="flex-wrap:wrap">
+         <input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(fones)}" title="Números do cadastro: ${esc(r.fone)}" style="width:150px">
+         <button class="b" data-salvar="${r.id}" title="Grava o número no cadastro do CIGAM e já envia a mensagem para ele">💾 Salvar novo número</button>
+         <button class="b sec" data-reenviar="${r.id}" title="Manda de novo agora, para o número do cadastro">↻ Reenviar</button>
+         <button class="b res" style="margin-top:0" data-resolvido="${r.id}" title="Tira da lista e não cobra mais este título">✓ Resolvido</button>
+       </div>${r.status === 'erro_envio' ? `<div style="margin-top:6px">${quandoReenvia(r)}</div>` : ''}`
+    : ['agendado', 'aguardando_boleto'].includes(r.status) ? '<span class="muted" style="font-size:12px">automático</span>'
+    : r.status === 'sem_boleto' ? ''
     : `<button class="b sec" data-reenviar="${r.id}">Reenviar</button>`;
+  const botaoRes = ['sem_boleto', 'aguardando_boleto'].includes(r.status) ? `<br><button class="b res" data-resolvido="${r.id}" title="Tira da lista e não cobra mais este título">✓ Resolvido</button>` : '';
   return `<tr>
     <td class="muted">${quando}</td>
     <td>${esc(r.cliente)}<div class="muted" style="font-size:12px">cód. ${esc(r.cd_empresa)}</div></td>
@@ -370,7 +377,7 @@ function linha(r) {
     <td><span class="tag t-${esc(r.status)}">${esc(ROTULO[r.status] || r.status)}</span>
         ${['sem_boleto', 'aguardando_boleto'].includes(r.status) ? `<div class="msg"><b>Falta o boleto ${esc(r.titulo)}</b> no Drive (arquivo ${esc(nomeArquivo(r.titulo))})</div>` : (r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : '')}
         <details><summary>mensagem</summary><div class="msg">${esc(r.mensagem)}</div></details></td>
-    <td id="a-${r.id}">${acao}${PENDENCIA.includes(r.status) ? `<br><button class="b res" data-resolvido="${r.id}" title="Tira da lista e não cobra mais este título">✓ Resolvido</button>` : ''}</td></tr>`;
+    <td id="a-${r.id}">${acao}${botaoRes}</td></tr>`;
 }
 
 // mesma regra do fluxo "Cobrança - Reenvio automático" (roda às :05 e :35, das 9h às 16h35, dias úteis)
@@ -456,6 +463,8 @@ async function salvarFone(id) {
 }
 
 async function reenviar(id) {
+  const r = dados.find(x => String(x.id) === String(id));
+  if (r && !confirm(`Reenviar agora a mensagem do título ${r.titulo} para ${r.cliente}?\n(entra na fila: sai uma mensagem a cada 4–5 min)`)) return;
   $('#a-' + id).innerHTML = '<span class="muted">Enviando…</span>';
   try {
     const res = await api({ acao: 'reenviar', id });
