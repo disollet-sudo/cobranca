@@ -23,6 +23,7 @@
   h3.tit { margin: 0 0 12px; font-size: 15px; }
   .barra { height: 8px; background: #eef1f6; border-radius: 99px; overflow: hidden; margin-top: 14px; }
   .barra > div { height: 100%; background: var(--ok); }
+  .b.res { background: #fff; color: #2e7d32; border: 1px solid #2e7d32; padding: 4px 10px; font-size: 12px; margin-top: 6px; }
   .t-agendado { background: #e8f0fe; color: var(--pri); }
   .t-aguardando_boleto { background: #fff4e0; color: var(--warn); }
   .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; }
@@ -185,9 +186,16 @@ document.querySelectorAll('header nav button').forEach(b => b.onclick = () => {
 const ROTULO = {
   enviado: 'Enviado', reenviado: 'Reenviado', teste: 'Teste', telefone_invalido: 'Telefone inválido',
   erro_envio: 'Erro no envio', sem_boleto: 'Sem boleto', telefone_corrigido: 'Telefone corrigido', na_fila: 'Na fila de envio',
-  agendado: 'Agendado (falta enviar)', aguardando_boleto: 'Aguardando boleto',
+  agendado: 'Agendado (falta enviar)', aguardando_boleto: 'Aguardando boleto', resolvido: 'Resolvido',
 };
 const ENVIADO = ['enviado', 'reenviado', 'teste'];
+const PENDENCIA = ['telefone_invalido', 'erro_envio', 'sem_boleto', 'aguardando_boleto'];
+let todos = [];   // histórico completo, incluindo as marcações de "resolvido"
+// títulos marcados como resolvidos saem de todas as listas de pendência
+function aplicaResolvidos() {
+  const resolvidos = new Set(todos.filter(r => r.status === 'resolvido').map(r => String(r.titulo)));
+  dados = todos.filter(r => r.status !== 'resolvido' && !(resolvidos.has(String(r.titulo)) && PENDENCIA.includes(r.status)));
+}
 let noDrive = null; // chaves dos boletos que estão no Drive
 function normKey(s) {
   const m = String(s || '').toUpperCase().match(/(\d{5,7})\s*[-\/_ ]\s*([A-Z]{1,2}|\d{1,3})(?![A-Z0-9])/);
@@ -274,7 +282,8 @@ async function carregar() {
   if (!dados.length) $('#tabela').innerHTML = '<p class="muted">Carregando…</p>';
   try {
     const r = await api({ acao: 'listar' });
-    dados = r.itens || [];
+    todos = r.itens || [];
+    aplicaResolvidos();
     desenhar();
     api({ acao: 'n8n_boletos' }).then(b => { noDrive = new Set((b.arquivos || []).filter(f => !/PRORROGAD/i.test(f.name)).map(f => normKey(f.name)).filter(Boolean)); desenhar(); }).catch(() => {});
   } catch (e) {
@@ -323,6 +332,7 @@ function desenhar() {
     try { await navigator.clipboard.writeText(txt); cp.textContent = 'Copiado ✓'; } catch { prompt('Copie a lista:', txt); }
   };
   document.querySelectorAll('[data-salvar]').forEach(b => b.onclick = () => salvarFone(b.dataset.salvar));
+  document.querySelectorAll('[data-resolvido]').forEach(b => b.onclick = () => marcarResolvido(b.dataset.resolvido));
   document.querySelectorAll('[data-reenviar]').forEach(b => b.onclick = () => reenviar(b.dataset.reenviar));
 }
 
@@ -360,7 +370,7 @@ function linha(r) {
     <td><span class="tag t-${esc(r.status)}">${esc(ROTULO[r.status] || r.status)}</span>
         ${['sem_boleto', 'aguardando_boleto'].includes(r.status) ? `<div class="msg"><b>Falta o boleto ${esc(r.titulo)}</b> no Drive (arquivo ${esc(nomeArquivo(r.titulo))})</div>` : (r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : '')}
         <details><summary>mensagem</summary><div class="msg">${esc(r.mensagem)}</div></details></td>
-    <td id="a-${r.id}">${acao}</td></tr>`;
+    <td id="a-${r.id}">${acao}${PENDENCIA.includes(r.status) ? `<br><button class="b res" data-resolvido="${r.id}" title="Tira da lista e não cobra mais este título">✓ Resolvido</button>` : ''}</td></tr>`;
 }
 
 // mesma regra do fluxo "Cobrança - Reenvio automático" (roda às :05 e :35, das 9h às 16h35, dias úteis)
@@ -416,6 +426,21 @@ function linhaFila(r, quando) {
   return `<tr><td class="muted">${quando}</td><td>${esc(r.cliente)}<div class="muted" style="font-size:12px">cód. ${esc(r.cd_empresa)}</div></td>
     <td>${esc(r.titulo)}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td><td>${esc(r.tipo)}</td><td>${esc(r.fone)}</td>
     <td><span class="tag t-telefone_corrigido">Na fila de envio</span><div class="msg">o n8n processa em até 1 minuto</div></td><td></td></tr>`;
+}
+
+async function marcarResolvido(id) {
+  const r = dados.find(x => String(x.id) === String(id));
+  if (!r) return;
+  if (!confirm(`Marcar o título ${r.titulo} (${r.cliente}) como resolvido?\n\nEle sai das listas de pendência e o sistema não reenvia mais essa cobrança.`)) return;
+  const cel = $('#a-' + id); if (cel) cel.innerHTML = '<span class="muted">Salvando…</span>';
+  try {
+    const { id: _, mensagem, ...resto } = r;
+    const reg = { ...resto, mensagem: '', status: 'resolvido', motivo: 'marcado como resolvido no painel', enviado_em: new Date().toISOString() };
+    const res = await api({ acao: 'n8n_registrar', registros: [reg] });
+    if (!res.ok) throw new Error(res.erro || 'erro');
+    todos.unshift({ ...reg, id: 'local-' + Date.now() });
+    aplicaResolvidos(); desenhar();
+  } catch (e) { if (cel) cel.innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
 }
 
 async function salvarFone(id) {
