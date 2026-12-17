@@ -19,7 +19,12 @@
   header .cfg { margin-left: auto; color: #c9d4e5; cursor: pointer; font-size: 13px; }
   main { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
-  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  h3.tit { margin: 0 0 12px; font-size: 15px; }
+  .barra { height: 8px; background: #eef1f6; border-radius: 99px; overflow: hidden; margin-top: 14px; }
+  .barra > div { height: 100%; background: var(--ok); }
+  .t-agendado { background: #e8f0fe; color: var(--pri); }
+  .t-aguardando_boleto { background: #fff4e0; color: var(--warn); }
   .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; }
   .kpi.sel { outline: 2px solid var(--pri); }
   .kpi .n { font-size: 26px; font-weight: 650; }
@@ -69,8 +74,19 @@
 <main>
   <!-- ================= ACOMPANHAMENTO ================= -->
   <section id="aba-painel">
-    <div class="kpis" id="kpis"></div>
     <div class="card">
+      <h3 class="tit">Hoje <span class="muted" id="hojeData" style="font-weight:400"></span></h3>
+      <div class="kpis" id="kpisHoje"></div>
+      <div id="progresso"></div>
+    </div>
+    <div class="card" id="cardFaltam"><p class="muted">Conferindo boletos no Drive…</p></div>
+    <div class="card">
+      <h3 class="tit">Outros dias</h3>
+      <div id="resumoDias"></div>
+    </div>
+    <div class="card">
+      <h3 class="tit">Histórico</h3>
+      <div class="kpis" id="kpis" style="margin-bottom:14px"></div>
       <div class="filtros">
         <input type="search" id="busca" placeholder="Buscar cliente ou título…" style="flex:1;min-width:220px">
         <select id="fTipo"><option value="">Todos os tipos</option><option>5 dias antes</option><option>vencimento</option><option>vencido 1 dia</option><option>vencido 5 dias (cartório)</option></select>
@@ -169,16 +185,98 @@ document.querySelectorAll('header nav button').forEach(b => b.onclick = () => {
 const ROTULO = {
   enviado: 'Enviado', reenviado: 'Reenviado', teste: 'Teste', telefone_invalido: 'Telefone inválido',
   erro_envio: 'Erro no envio', sem_boleto: 'Sem boleto', telefone_corrigido: 'Telefone corrigido', na_fila: 'Na fila de envio',
+  agendado: 'Agendado (falta enviar)', aguardando_boleto: 'Aguardando boleto',
 };
+const ENVIADO = ['enviado', 'reenviado', 'teste'];
+let noDrive = null; // chaves dos boletos que estão no Drive
+function normKey(s) {
+  const m = String(s || '').toUpperCase().match(/(\d{5,7})\s*[-\/_ ]\s*([A-Z]{1,2}|\d{1,3})(?![A-Z0-9])/);
+  if (!m) return null;
+  let c = m[2];
+  if (/^\d+$/.test(c)) c = String(parseInt(c, 10));
+  else if (c.length === 1) c = String(c.charCodeAt(0) - 64);
+  return m[1] + '-' + c;
+}
+const diaBR = d => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const kpi = (n, l, cor) => `<div class="kpi"><div class="n" style="${cor ? 'color:' + cor : ''}">${n}</div><div class="l">${l}</div></div>`;
+
+// última situação de cada título/etapa por dia (a lista do Apps Script vem da mais nova para a mais antiga)
+function unicosPorDia(lista) {
+  const vistos = new Set();
+  return lista.filter(r => {
+    const k = `${r.titulo}|${r.tipo}|${diaBR(r.enviado_em || r.createdAt)}`;
+    if (vistos.has(k)) return false;
+    vistos.add(k); return true;
+  });
+}
+
+function desenharResumo() {
+  const hoje = diaBR(new Date());
+  const unicos = unicosPorDia(dados);
+  const deHoje = unicos.filter(r => diaBR(r.enviado_em) === hoje);
+  const conta = (lista, f) => lista.filter(f).length;
+  const env = conta(deHoje, r => ENVIADO.includes(r.status));
+  const falta = conta(deHoje, r => r.status === 'agendado' || r.na_fila);
+  const erro = conta(deHoje, r => r.status === 'erro_envio');
+  const fone = conta(deHoje, r => r.status === 'telefone_invalido');
+  const previstos = env + falta + erro;
+  // boletos que faltam (qualquer dia): última situação do título é "aguardando/sem boleto" e o PDF ainda não está no Drive
+  const ult = {};
+  for (const r of dados) if (r.titulo && !ult[r.titulo]) ult[r.titulo] = r;
+  const faltando = Object.values(ult).filter(r => ['aguardando_boleto', 'sem_boleto'].includes(r.status) && r.tipo !== '5 dias antes'
+    && !(noDrive && noDrive.has(normKey(r.titulo))));
+  $('#hojeData').textContent = '· ' + hoje;
+  $('#kpisHoje').innerHTML = kpi(previstos, 'Previstos para hoje') + kpi(env, 'Enviados', 'var(--ok)') + kpi(falta, 'Faltam enviar', 'var(--pri)')
+    + kpi(erro, 'Erro no envio', erro ? 'var(--err)' : '') + kpi(fone, 'Telefone errado', fone ? 'var(--err)' : '') + kpi(noDrive ? faltando.length : '…', 'Aguardando boleto', faltando.length ? 'var(--warn)' : '');
+  const pct = previstos ? Math.round(env / previstos * 100) : 0;
+  $('#progresso').innerHTML = previstos ? `<div class="barra"><div style="width:${pct}%"></div></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">${env} de ${previstos} enviados (${pct}%) · as mensagens saem uma a cada 4–5 minutos · erros e boletos que chegarem no Drive são reenviados sozinhos</div>`
+    : '<div class="muted" style="font-size:12.5px;margin-top:10px">Nenhum envio previsto hoje ainda (o disparo começa às 9h nos dias úteis).</div>';
+
+  // lista de boletos que faltam
+  if (!noDrive) $('#cardFaltam').innerHTML = '<p class="muted">Conferindo boletos no Drive…</p>';
+  else if (!faltando.length) $('#cardFaltam').innerHTML = '<h3 class="tit">Boletos que faltam no Drive</h3><p class="muted" style="margin:0">Nenhum boleto faltando. ✓</p>';
+  else {
+    faltando.sort((a, b) => String(a.cliente).localeCompare(String(b.cliente)));
+    $('#cardFaltam').innerHTML = `<div class="linha" style="margin-bottom:10px"><h3 class="tit" style="margin:0">Boletos que faltam no Drive (${faltando.length})</h3>
+      <span class="muted" style="font-size:12.5px">Quando o PDF for colocado no Drive, a mensagem sai sozinha e o título some desta lista.</span>
+      <span style="margin-left:auto"></span><button class="b sec" id="copiarFaltam">Copiar lista</button></div>
+      <table><thead><tr><th>Cliente</th><th>Título</th><th>Nome do arquivo</th><th>Vencimento</th><th class="num">Valor</th><th>Etapa</th></tr></thead><tbody>
+      ${faltando.map(r => `<tr><td>${esc(r.cliente)}</td><td>${esc(r.titulo)}</td><td class="muted">${esc(nomeArquivo(r.titulo))}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td><td>${esc(r.tipo)}</td></tr>`).join('')}
+      </tbody></table>`;
+    $('#copiarFaltam').onclick = async () => {
+      const txt = faltando.map(r => `${r.titulo}\t${r.cliente}`).join('\n');
+      try { await navigator.clipboard.writeText(txt); $('#copiarFaltam').textContent = 'Copiado ✓'; } catch { prompt('Copie a lista:', txt); }
+    };
+  }
+
+  // resumo dos outros dias
+  const porDia = {};
+  for (const r of unicos) {
+    const d = diaBR(r.enviado_em); if (d === hoje) continue;
+    const x = porDia[d] || (porDia[d] = { d, ts: new Date(r.enviado_em).getTime(), env: 0, erro: 0, fone: 0, bol: 0, total: 0 });
+    x.total++; if (ENVIADO.includes(r.status)) x.env++; else if (r.status === 'erro_envio' || r.status === 'agendado') x.erro++;
+    else if (r.status === 'telefone_invalido') x.fone++; else if (['sem_boleto', 'aguardando_boleto'].includes(r.status)) x.bol++;
+  }
+  const dias = Object.values(porDia).sort((a, b) => b.ts - a.ts).slice(0, 20);
+  $('#resumoDias').innerHTML = !dias.length ? '<p class="muted" style="margin:0">Ainda não há outros dias.</p>' : `<table><thead><tr>
+    <th>Dia</th><th class="num">Títulos</th><th class="num">Enviados</th><th class="num">Não saíram</th><th class="num">Telefone errado</th><th class="num">Sem boleto</th></tr></thead><tbody>
+    ${dias.map(x => `<tr style="cursor:pointer" data-dia="${x.d}"><td>${x.d}</td><td class="num">${x.total}</td><td class="num" style="color:var(--ok)">${x.env}</td>
+      <td class="num" style="${x.erro ? 'color:var(--err)' : ''}">${x.erro}</td><td class="num">${x.fone}</td><td class="num">${x.bol}</td></tr>`).join('')}
+    </tbody></table><div class="muted" style="font-size:12px;margin-top:6px">Clique num dia para ver os detalhes no histórico abaixo.</div>`;
+  document.querySelectorAll('[data-dia]').forEach(tr => tr.onclick = () => { diaEscolhido = tr.dataset.dia; $('#fData').value = '0'; filtroStatus = ''; desenhar(); $('#tabela').scrollIntoView({ behavior: 'smooth' }); });
+}
+let diaEscolhido = '';
 let dados = [];
 let filtroStatus = '';
 
 async function carregar() {
-  $('#tabela').innerHTML = '<p class="muted">Carregando…</p>';
+  if (!dados.length) $('#tabela').innerHTML = '<p class="muted">Carregando…</p>';
   try {
     const r = await api({ acao: 'listar' });
     dados = r.itens || [];
     desenhar();
+    api({ acao: 'n8n_boletos' }).then(b => { noDrive = new Set((b.arquivos || []).filter(f => !/PRORROGAD/i.test(f.name)).map(f => normKey(f.name)).filter(Boolean)); desenharResumo(); }).catch(() => {});
   } catch (e) {
     $('#tabela').innerHTML = `<div class="aviso">${esc(e.message)}</div>`;
   }
@@ -196,31 +294,28 @@ function desenhar() {
   const busca = $('#busca').value.trim().toLowerCase();
   const tipo = $('#fTipo').value;
   // mostra só a tentativa mais recente de cada título/etapa no mesmo dia
-  const dia = d => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  const vistos = new Set();
-  const unicos = dados.filter(r => {
-    const k = `${r.titulo}|${r.tipo}|${dia(r.enviado_em || r.createdAt)}`;
-    if (vistos.has(k)) return false;
-    vistos.add(k); return true;
-  });
-  const base = unicos.filter(r => noPeriodo(r) && (!tipo || r.tipo === tipo) &&
+  desenharResumo();
+  const unicos = unicosPorDia(dados);
+  const base = unicos.filter(r => (diaEscolhido ? diaBR(r.enviado_em) === diaEscolhido : noPeriodo(r)) && (!tipo || r.tipo === tipo) &&
     (!busca || `${r.cliente} ${r.titulo} ${r.fone}`.toLowerCase().includes(busca)));
   const ok = base.filter(r => ['enviado', 'reenviado', 'teste'].includes(r.status)).length;
   const fone = base.filter(r => r.status === 'telefone_invalido').length;
   const erro = base.filter(r => r.status === 'erro_envio').length;
-  const semBol = base.filter(r => r.status === 'sem_boleto').length;
+  const semBol = base.filter(r => ['sem_boleto', 'aguardando_boleto'].includes(r.status)).length;
   const kp = [
     ['', base.length, 'Contatos chamados'], ['ok', ok, 'Enviados com sucesso'], ['telefone_invalido', fone, 'Telefone errado'],
-    ['sem_boleto', semBol, 'Sem boleto no Drive'], ['erro_envio', erro, 'Erro no envio'],
+    ['sem_boleto', semBol, 'Sem boleto no Drive'], ['erro_envio', erro, 'Erro no envio'], ['agendado', base.filter(r => r.status === 'agendado').length, 'Agendados'],
   ];
   $('#kpis').innerHTML = kp.map(([k, n, l]) => `<div class="kpi ${filtroStatus === k ? 'sel' : ''}" data-k="${k}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
   document.querySelectorAll('.kpi').forEach(el => el.onclick = () => { filtroStatus = el.dataset.k; desenhar(); });
 
-  const lista = base.filter(r => !filtroStatus || (filtroStatus === 'ok' ? ['enviado', 'reenviado', 'teste'].includes(r.status) : r.status === filtroStatus));
+  const lista = base.filter(r => !filtroStatus || (filtroStatus === 'ok' ? ENVIADO.includes(r.status)
+    : filtroStatus === 'sem_boleto' ? ['sem_boleto', 'aguardando_boleto'].includes(r.status) : r.status === filtroStatus));
   if (!lista.length) { $('#tabela').innerHTML = '<p class="muted">Nenhum registro nesse filtro.</p>'; return; }
-  $('#tabela').innerHTML = caixaFaltantes(lista) + `<table><thead><tr>
+  $('#tabela').innerHTML = (diaEscolhido ? `<div class="aviso">Mostrando o dia <b>${diaEscolhido}</b>. <a href="#" id="limparDia">Voltar ao período</a></div>` : '') + `<table><thead><tr>
       <th>Data</th><th>Cliente</th><th>Título</th><th>Vencimento</th><th class="num">Valor</th><th>Tipo</th><th>Telefone</th><th>Situação</th><th>Ação</th>
     </tr></thead><tbody>${lista.map(linha).join('')}</tbody></table>`;
+  const ld = $('#limparDia'); if (ld) ld.onclick = e => { e.preventDefault(); diaEscolhido = ''; $('#fData').value = '7'; desenhar(); };
   const cp = $('#copiarFaltantes');
   if (cp) cp.onclick = async () => {
     const txt = [...new Set(lista.filter(r => r.status === 'sem_boleto').map(r => String(r.titulo)))].sort().join('\n');
@@ -246,7 +341,7 @@ function linha(r) {
   const quando = isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   if (r.na_fila) return linhaFila(r, quando);
   const precisaFone = r.status === 'telefone_invalido' || r.status === 'erro_envio';
-  const acao = precisaFone
+  const acao = ['agendado', 'aguardando_boleto'].includes(r.status) ? '<span class="muted" style="font-size:12px">automático</span>' : precisaFone
     ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(String(r.fone || '').split(' / ')[0])}" title="Números do cadastro: ${esc(r.fone)}">
          <button class="b" data-salvar="${r.id}" title="Grava no CIGAM e reenvia">Salvar e reenviar</button></div>`
     : `<button class="b sec" data-reenviar="${r.id}">Reenviar</button>`;
@@ -256,7 +351,7 @@ function linha(r) {
     <td>${esc(r.titulo)}</td><td>${esc(r.vencimento)}</td><td class="num">R$ ${esc(r.valor)}</td>
     <td>${esc(r.tipo)}</td><td>${esc(r.fone)}</td>
     <td><span class="tag t-${esc(r.status)}">${esc(ROTULO[r.status] || r.status)}</span>
-        ${r.status === 'sem_boleto' ? `<div class="msg"><b>Falta o boleto ${esc(r.titulo)}</b> no Drive (arquivo ${esc(nomeArquivo(r.titulo))})</div>` : (r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : '')}
+        ${['sem_boleto', 'aguardando_boleto'].includes(r.status) ? `<div class="msg"><b>Falta o boleto ${esc(r.titulo)}</b> no Drive (arquivo ${esc(nomeArquivo(r.titulo))})</div>` : (r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : '')}
         <details><summary>mensagem</summary><div class="msg">${esc(r.mensagem)}</div></details></td>
     <td id="a-${r.id}">${acao}</td></tr>`;
 }
@@ -288,7 +383,9 @@ async function reenviar(id) {
   } catch (e) { $('#a-' + id).innerHTML = `<span class="tag t-erro">${esc(e.message)}</span>`; }
 }
 
-['#busca', '#fTipo', '#fData'].forEach(s => $(s).addEventListener('input', desenhar));
+['#busca', '#fTipo'].forEach(s => $(s).addEventListener('input', desenhar));
+$('#fData').addEventListener('input', () => { diaEscolhido = ''; desenhar(); });
+setInterval(() => { if (!document.hidden) carregar(); }, 120000); // atualiza sozinho a cada 2 min
 $('#atualizar').onclick = carregar;
 
 let timerAtual = null;
