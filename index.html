@@ -375,8 +375,8 @@ function proximoHorario() {
 }
 function quandoReenvia(r) {
   const nota = txt => `<span class="muted" style="font-size:12px">${txt}</span>`;
-  const ultimo = dados.find(x => x.titulo === r.titulo);
-  if (ultimo && ultimo !== r) return nota('—');
+  const ultimo = dados.filter(x => x.titulo === r.titulo && x.enviado_em).reduce((a, x) => (!a || String(x.enviado_em) > String(a.enviado_em) ? x : a), null);
+  if (ultimo && ultimo !== r) return nota('já houve um envio depois deste');
   const enviadas = dados.filter(x => x.titulo === r.titulo && ['enviado', 'reenviado'].includes(x.status)).map(x => ORDEM_TIPO[x.tipo] || 0);
   if (enviadas.length && Math.max(...enviadas) >= (ORDEM_TIPO[r.tipo] || 9)) return nota('não reenvia: o cliente já recebeu essa etapa ou a seguinte');
   if (new Date(r.enviado_em) < new Date(Date.now() - 5 * 86400000)) return nota('não reenvia: passou o prazo de 5 dias');
