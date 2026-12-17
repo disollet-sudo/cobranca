@@ -341,7 +341,8 @@ function linha(r) {
   const quando = isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   if (r.na_fila) return linhaFila(r, quando);
   const precisaFone = r.status === 'telefone_invalido';
-  const acao = ['agendado', 'aguardando_boleto', 'erro_envio'].includes(r.status) ? '<span class="muted" style="font-size:12px">reenvio automático</span>' : precisaFone
+  const acao = r.status === 'erro_envio' ? quandoReenvia(r)
+    : ['agendado', 'aguardando_boleto'].includes(r.status) ? '<span class="muted" style="font-size:12px">automático</span>' : precisaFone
     ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(String(r.fone || '').split(' / ')[0])}" title="Números do cadastro: ${esc(r.fone)}">
          <button class="b" data-salvar="${r.id}" title="Grava no CIGAM e reenvia">Salvar e reenviar</button></div>`
     : `<button class="b sec" data-reenviar="${r.id}">Reenviar</button>`;
@@ -354,6 +355,32 @@ function linha(r) {
         ${['sem_boleto', 'aguardando_boleto'].includes(r.status) ? `<div class="msg"><b>Falta o boleto ${esc(r.titulo)}</b> no Drive (arquivo ${esc(nomeArquivo(r.titulo))})</div>` : (r.motivo ? `<div class="msg">${esc(r.motivo)}</div>` : '')}
         <details><summary>mensagem</summary><div class="msg">${esc(r.mensagem)}</div></details></td>
     <td id="a-${r.id}">${acao}</td></tr>`;
+}
+
+// mesma regra do fluxo "Cobrança - Reenvio automático" (roda às :05 e :35, das 9h às 16h35, dias úteis)
+const ORDEM_TIPO = { '5 dias antes': 1, 'vencimento': 2, 'vencido 1 dia': 3, 'vencido 5 dias (cartório)': 4 };
+function proximoHorario() {
+  const agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
+  const t = new Date(agora); t.setSeconds(0, 0);
+  for (let i = 0; i < 14 * 48; i++) {
+    t.setMinutes(t.getMinutes() < 5 ? 5 : t.getMinutes() < 35 ? 35 : 65);
+    const d = t.getDay(), h = t.getHours();
+    if (t > agora && d >= 1 && d <= 5 && h >= 9 && h <= 16) {
+      const hora = t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      return t.toDateString() === agora.toDateString() ? 'hoje às ' + hora : t.toLocaleDateString('pt-BR', { weekday: 'long' }) + ' às ' + hora;
+    }
+    if (t.getMinutes() !== 5 && t.getMinutes() !== 35) t.setMinutes(t.getMinutes() < 35 ? 35 : 65);
+  }
+  return '';
+}
+function quandoReenvia(r) {
+  const nota = txt => `<span class="muted" style="font-size:12px">${txt}</span>`;
+  const ultimo = dados.find(x => x.titulo === r.titulo);
+  if (ultimo && ultimo !== r) return nota('—');
+  const enviadas = dados.filter(x => x.titulo === r.titulo && ['enviado', 'reenviado'].includes(x.status)).map(x => ORDEM_TIPO[x.tipo] || 0);
+  if (enviadas.length && Math.max(...enviadas) >= (ORDEM_TIPO[r.tipo] || 9)) return nota('não reenvia: o cliente já recebeu essa etapa ou a seguinte');
+  if (new Date(r.enviado_em) < new Date(Date.now() - 5 * 86400000)) return nota('não reenvia: passou o prazo de 5 dias');
+  return `<span style="font-size:12.5px">🔄 Reenvio automático<br><b>${proximoHorario()}</b></span><div class="muted" style="font-size:11.5px">se ainda estiver em aberto no CIGAM</div>`;
 }
 
 function linhaFila(r, quando) {
