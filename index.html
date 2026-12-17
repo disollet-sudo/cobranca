@@ -276,7 +276,7 @@ async function carregar() {
     const r = await api({ acao: 'listar' });
     dados = r.itens || [];
     desenhar();
-    api({ acao: 'n8n_boletos' }).then(b => { noDrive = new Set((b.arquivos || []).filter(f => !/PRORROGAD/i.test(f.name)).map(f => normKey(f.name)).filter(Boolean)); desenharResumo(); }).catch(() => {});
+    api({ acao: 'n8n_boletos' }).then(b => { noDrive = new Set((b.arquivos || []).filter(f => !/PRORROGAD/i.test(f.name)).map(f => normKey(f.name)).filter(Boolean)); desenhar(); }).catch(() => {});
   } catch (e) {
     $('#tabela').innerHTML = `<div class="aviso">${esc(e.message)}</div>`;
   }
@@ -313,13 +313,13 @@ function desenhar() {
   const lista = base.filter(r => !filtroStatus || (filtroStatus === 'ok' ? ENVIADO.includes(r.status)
     : filtroStatus === 'sem_boleto' ? ['sem_boleto', 'aguardando_boleto'].includes(r.status) : r.status === filtroStatus));
   if (!lista.length) { $('#tabela').innerHTML = '<p class="muted">Nenhum registro nesse filtro.</p>'; return; }
-  $('#tabela').innerHTML = (diaEscolhido ? `<div class="aviso">Mostrando o dia <b>${diaEscolhido}</b>. <a href="#" id="limparDia">Voltar ao período</a></div>` : '') + `<table><thead><tr>
+  $('#tabela').innerHTML = (filtroStatus === 'sem_boleto' ? caixaFaltantes(lista) : '') + (diaEscolhido ? `<div class="aviso">Mostrando o dia <b>${diaEscolhido}</b>. <a href="#" id="limparDia">Voltar ao período</a></div>` : '') + `<table><thead><tr>
       <th>Data</th><th>Cliente</th><th>Título</th><th>Vencimento</th><th class="num">Valor</th><th>Tipo</th><th>Telefone</th><th>Situação</th><th>Ação</th>
     </tr></thead><tbody>${lista.map(linha).join('')}</tbody></table>`;
   const ld = $('#limparDia'); if (ld) ld.onclick = e => { e.preventDefault(); diaEscolhido = ''; $('#fData').value = '7'; desenhar(); };
   const cp = $('#copiarFaltantes');
   if (cp) cp.onclick = async () => {
-    const txt = [...new Set(lista.filter(r => r.status === 'sem_boleto').map(r => String(r.titulo)))].sort().join('\n');
+    const txt = faltantes(lista).join('\n');
     try { await navigator.clipboard.writeText(txt); cp.textContent = 'Copiado ✓'; } catch { prompt('Copie a lista:', txt); }
   };
   document.querySelectorAll('[data-salvar]').forEach(b => b.onclick = () => salvarFone(b.dataset.salvar));
@@ -328,9 +328,14 @@ function desenhar() {
 
 function nomeArquivo(titulo) { return String(titulo || '').replace('/', '-') + '.pdf'; }
 
+// títulos sem boleto que ainda NÃO estão no Drive
+function faltantes(lista) {
+  return [...new Set(lista.filter(r => ['sem_boleto', 'aguardando_boleto'].includes(r.status)
+    && !(noDrive && noDrive.has(normKey(r.titulo)))).map(r => String(r.titulo)))].sort();
+}
 function caixaFaltantes(lista) {
-  const falt = [...new Set(lista.filter(r => r.status === 'sem_boleto').map(r => String(r.titulo)))].sort();
-  if (!falt.length) return '';
+  const falt = faltantes(lista);
+  if (!falt.length) return `<div class="aviso">Nenhum boleto faltando no Drive nesse filtro${noDrive ? '' : ' (ainda conferindo o Drive…)'}.</div>`;
   return `<div class="aviso" style="display:flex;gap:12px;align-items:flex-start">
     <div style="flex:1"><b>${falt.length} boleto(s) faltando no Drive:</b><br>
     <span style="font-family:monospace;font-size:13px">${falt.map(esc).join(' · ')}</span></div>
