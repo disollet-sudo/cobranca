@@ -295,6 +295,7 @@ function desenhar() {
   const tipo = $('#fTipo').value;
   // mostra só a tentativa mais recente de cada título/etapa no mesmo dia
   desenharResumo();
+  montaPrevisao();
   const unicos = unicosPorDia(dados);
   const base = unicos.filter(r => (diaEscolhido ? diaBR(r.enviado_em) === diaEscolhido : noPeriodo(r)) && (!tipo || r.tipo === tipo) &&
     (!busca || `${r.cliente} ${r.titulo} ${r.fone}`.toLowerCase().includes(busca)));
@@ -367,20 +368,43 @@ function proximoHorario() {
     for (let h = 9; h <= 16; h++) for (const mi of [5, 35]) {
       const t = new Date(dia); t.setHours(h, mi, 0, 0);
       if (t <= agora) continue;
-      const hora = t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      return d === 0 ? 'hoje às ' + hora : (d === 1 ? 'amanhã' : t.toLocaleDateString('pt-BR', { weekday: 'long' })) + ' às ' + hora;
+      return { t, d };
     }
   }
-  return '';
+  return null;
+}
+function rotuloHora(t) {
+  const agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
+  const amanha = new Date(agora); amanha.setDate(amanha.getDate() + 1);
+  const hora = t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const dia = t.toDateString() === agora.toDateString() ? 'hoje' : t.toDateString() === amanha.toDateString() ? 'amanhã' : t.toLocaleDateString('pt-BR', { weekday: 'long' });
+  return dia + ' por volta das ' + hora;
+}
+function podeReenviar(r) {
+  if (r.status !== 'erro_envio') return '';
+  const ultimo = dados.filter(x => x.titulo === r.titulo && x.enviado_em).reduce((a, x) => (!a || String(x.enviado_em) > String(a.enviado_em) ? x : a), null);
+  if (ultimo && ultimo !== r) return 'já houve um envio depois deste';
+  const enviadas = dados.filter(x => x.titulo === r.titulo && ['enviado', 'reenviado'].includes(x.status)).map(x => ORDEM_TIPO[x.tipo] || 0);
+  if (enviadas.length && Math.max(...enviadas) >= (ORDEM_TIPO[r.tipo] || 9)) return 'não reenvia: o cliente já recebeu essa etapa ou a seguinte';
+  if (new Date(r.enviado_em) < new Date(Date.now() - 5 * 86400000)) return 'não reenvia: passou o prazo de 5 dias';
+  return 'ok';
+}
+// fila estimada: 10 por rodada, uma mensagem a cada ~4,5 min
+let previsao = new Map();
+function montaPrevisao() {
+  previsao = new Map();
+  const fila = dados.filter(r => podeReenviar(r) === 'ok').sort((a, b) => String(a.enviado_em).localeCompare(String(b.enviado_em)));
+  const p = proximoHorario(); if (!p) return;
+  fila.forEach((r, i) => {
+    const t = new Date(p.t.getTime() + i * 4.5 * 60000);
+    previsao.set(r, rotuloHora(t) + ` (${i + 1}º da fila)`);
+  });
 }
 function quandoReenvia(r) {
   const nota = txt => `<span class="muted" style="font-size:12px">${txt}</span>`;
-  const ultimo = dados.filter(x => x.titulo === r.titulo && x.enviado_em).reduce((a, x) => (!a || String(x.enviado_em) > String(a.enviado_em) ? x : a), null);
-  if (ultimo && ultimo !== r) return nota('já houve um envio depois deste');
-  const enviadas = dados.filter(x => x.titulo === r.titulo && ['enviado', 'reenviado'].includes(x.status)).map(x => ORDEM_TIPO[x.tipo] || 0);
-  if (enviadas.length && Math.max(...enviadas) >= (ORDEM_TIPO[r.tipo] || 9)) return nota('não reenvia: o cliente já recebeu essa etapa ou a seguinte');
-  if (new Date(r.enviado_em) < new Date(Date.now() - 5 * 86400000)) return nota('não reenvia: passou o prazo de 5 dias');
-  return `<span style="font-size:12.5px">🔄 Reenvio automático<br><b>${proximoHorario()}</b></span><div class="muted" style="font-size:11.5px">se ainda estiver em aberto no CIGAM</div>`;
+  const st = podeReenviar(r);
+  if (st !== 'ok') return nota(st);
+  return `<span style="font-size:12.5px">🔄 Reenvio automático<br><b>${previsao.get(r) || ''}</b></span><div class="muted" style="font-size:11.5px">uma mensagem a cada 4–5 min · se ainda estiver em aberto</div>`;
 }
 
 function linhaFila(r, quando) {
