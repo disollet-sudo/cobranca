@@ -361,15 +361,15 @@ function linha(r) {
 const ORDEM_TIPO = { '5 dias antes': 1, 'vencimento': 2, 'vencido 1 dia': 3, 'vencido 5 dias (cartório)': 4 };
 function proximoHorario() {
   const agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
-  const t = new Date(agora); t.setSeconds(0, 0);
-  for (let i = 0; i < 14 * 48; i++) {
-    t.setMinutes(t.getMinutes() < 5 ? 5 : t.getMinutes() < 35 ? 35 : 65);
-    const d = t.getDay(), h = t.getHours();
-    if (t > agora && d >= 1 && d <= 5 && h >= 9 && h <= 16) {
+  for (let d = 0; d < 10; d++) {
+    const dia = new Date(agora); dia.setDate(dia.getDate() + d);
+    if (dia.getDay() === 0 || dia.getDay() === 6) continue;
+    for (let h = 9; h <= 16; h++) for (const mi of [5, 35]) {
+      const t = new Date(dia); t.setHours(h, mi, 0, 0);
+      if (t <= agora) continue;
       const hora = t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      return t.toDateString() === agora.toDateString() ? 'hoje às ' + hora : t.toLocaleDateString('pt-BR', { weekday: 'long' }) + ' às ' + hora;
+      return d === 0 ? 'hoje às ' + hora : (d === 1 ? 'amanhã' : t.toLocaleDateString('pt-BR', { weekday: 'long' })) + ' às ' + hora;
     }
-    if (t.getMinutes() !== 5 && t.getMinutes() !== 35) t.setMinutes(t.getMinutes() < 35 ? 35 : 65);
   }
   return '';
 }
