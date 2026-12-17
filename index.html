@@ -340,8 +340,8 @@ function linha(r) {
   const d = new Date(r.enviado_em || r.createdAt);
   const quando = isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   if (r.na_fila) return linhaFila(r, quando);
-  const precisaFone = r.status === 'telefone_invalido' || r.status === 'erro_envio';
-  const acao = ['agendado', 'aguardando_boleto'].includes(r.status) ? '<span class="muted" style="font-size:12px">automático</span>' : precisaFone
+  const precisaFone = r.status === 'telefone_invalido';
+  const acao = ['agendado', 'aguardando_boleto', 'erro_envio'].includes(r.status) ? '<span class="muted" style="font-size:12px">reenvio automático</span>' : precisaFone
     ? `<div class="acao"><input type="text" id="f-${r.id}" placeholder="(54) 99999-9999" value="${esc(String(r.fone || '').split(' / ')[0])}" title="Números do cadastro: ${esc(r.fone)}">
          <button class="b" data-salvar="${r.id}" title="Grava no CIGAM e reenvia">Salvar e reenviar</button></div>`
     : `<button class="b sec" data-reenviar="${r.id}">Reenviar</button>`;
